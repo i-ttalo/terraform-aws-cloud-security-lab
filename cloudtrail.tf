@@ -23,6 +23,29 @@ resource "aws_s3_bucket_versioning" "cloudtrail_logs" {
   }
 }
 
+resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail_logs" {
+  bucket = aws_s3_bucket.cloudtrail_logs.id
+
+  depends_on = [aws_s3_bucket_versioning.cloudtrail_logs]
+
+  rule {
+    id     = "cloudtrail-logs-lifecycle"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 365
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+
+
 resource "aws_kms_key" "cloudtrail" {
   description             = "KMS key for CloudTrail audit logs encryption"
   deletion_window_in_days = 7

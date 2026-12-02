@@ -6,6 +6,14 @@ resource "aws_s3_bucket" "access_logs" {
   }
 }
 
+resource "aws_s3_bucket_versioning" "access_logs_versioning" {
+  bucket = aws_s3_bucket.access_logs.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_public_access_block" "access_logs" {
   bucket = aws_s3_bucket.access_logs.id
 
@@ -91,4 +99,26 @@ resource "aws_s3_bucket_logging" "cloudtrail_logs" {
   depends_on = [
     aws_s3_bucket_policy.access_logs
   ]
+}
+
+
+resource "aws_s3_bucket_lifecycle_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+
+  depends_on = [aws_s3_bucket_versioning.access_logs_versioning]
+
+  rule {
+    id     = "access-logs-lifecycle-policy"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 365
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
 }

@@ -73,7 +73,7 @@ flowchart TB
     S3AUDIT --> S3ACCESS
 ```
 
-**How it works:** the web server runs in a **private subnet with no public IP and no inbound security-group rules**, so nothing on the internet can reach it. Administrators connect through **SSM Session Manager**. The private route table sends general outbound traffic to the NAT Gateway, and sends S3 traffic to the Gateway Endpoint, which is attached to the route table rather than the subnet. Every API call in the account is recorded by CloudTrail, and all network traffic in the VPC is captured by Flow Logs.
+**How it works:** the web server runs in a **private subnet with no public IP and no inbound security-group rules**, so nothing on the internet can reach it. Administrators connect through **SSM Session Manager**. The private route table sends general outbound traffic to the NAT Gateway, and sends S3 traffic to the Gateway Endpoint, which is attached to the route table rather than the subnet. CloudTrail records configured AWS API activity, while VPC Flow Logs collect network flow metadata for the configured traffic types.
 
 ---
 
@@ -119,7 +119,7 @@ flowchart LR
 
 **I tested that the gates actually block bad changes:**
 - I pushed a deliberately misformatted file (PR #6), and the CI failed as expected.
-tested the Checkov security gate locally by introducing an intentionally insecure S3 bucket. Checkov detected 7 new findings and returned exit code 1, confirming that the baseline does not suppress new violations.
+- I tested the Checkov security gate locally by introducing an intentionally insecure S3 bucket. Checkov detected 7 new findings and returned exit code 1, confirming that the baseline does not suppress new violations.
 
 ---
 

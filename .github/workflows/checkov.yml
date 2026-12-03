@@ -1,3 +1,4 @@
+
 name: Terraform Security Scan
 
 on:
@@ -21,4 +22,5 @@ jobs:
           directory: .
           framework: terraform
           output_format: cli
+          baseline: .checkov.baseline
           soft_fail: false

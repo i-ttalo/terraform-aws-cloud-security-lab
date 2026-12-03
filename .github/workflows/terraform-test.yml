@@ -1,0 +1,5 @@
+      - name: Guard - no inbound rules in code
+        run: |
+          if grep -EnH 'aws_vpc_security_group_ingress_rule|^\s*ingress\s*\{' *.tf; then
+            echo "Inbound rules found"; exit 1
+          fi

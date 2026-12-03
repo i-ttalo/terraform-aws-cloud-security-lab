@@ -1,16 +1,17 @@
 # Terraform AWS Cloud Security Lab
 
-[![Terraform CI](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml/badge.svg?event=pull_request)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml)
-[![Checkov Security Scan](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml/badge.svg?event=pull_request)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml)
+[![Terraform CI](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml/badge.svg?branch=main)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml)
+[![Checkov Security Scan](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml/badge.svg?branch=main)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml)
+[![Terraform Test](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-test.yml/badge.svg?branch=main)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-test.yml)
 ![Terraform](https://img.shields.io/badge/Terraform-%E2%89%A5%201.11-7B42BC?logo=terraform&logoColor=white)
 ![AWS](https://img.shields.io/badge/AWS-sa--east--1-FF9900?logo=amazonaws&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**José Ítalo**, Junior DevOps / Cloud / Security engineer, **open to roles**. [GitHub](https://github.com/i-ttalo)
+**José Ítalo**, Junior DevOps / Cloud / Security engineer, **open to roles**. · [GitHub](https://github.com/i-ttalo)
 
 An AWS environment written entirely in Terraform. I started with a basic web server open to the internet, then hardened it step by step using cloud security practices: private networking, least-privilege IAM, encryption with customer-managed KMS keys, centralized audit logging, and a DevSecOps pipeline that blocks insecure infrastructure before it is merged.
 
-> **In short:** 68 Terraform resources · 16 security-hardening commits, one fix each · CI that runs `fmt`, `validate` and Checkov on every pull request · documented security decisions and residual risks.
+> **In short:** 68 Terraform resource blocks · 16 security-hardening commits, one fix each · CI that runs `fmt`, `validate`, Checkov and 19 security-property tests on every pull request · documented security decisions and residual risks.
 
 ---
 
@@ -23,7 +24,8 @@ An AWS environment written entirely in Terraform. I started with a basic web ser
 | **Identity and access** | EC2 instance role with resource-scoped permissions, no SSH or long-lived keys, access through SSM Session Manager |
 | **Data protection** | 6 customer-managed KMS keys with rotation and explicit key policies; encrypted S3, EBS, CloudWatch Logs, SNS and Secrets Manager |
 | **Detection and audit** | Multi-region CloudTrail with log file validation, VPC Flow Logs, S3 server access logs, CloudWatch alarms |
-| **DevSecOps / CI** | GitHub Actions running Terraform checks and a Checkov security gate with a baseline |
+| **DevSecOps / CI** | GitHub Actions running Terraform checks, a Checkov security gate with a baseline, and security-property tests |
+| **Testing as code** | `terraform test` with a mocked AWS provider: 19 assertions on IMDSv2, encryption, KMS rotation, CloudTrail, Flow Logs, S3 protection and IAM scope. Runs in CI with no AWS credentials |
 | **Security review** | Triage of every Checkov finding: fixed, accepted with a reason, or tracked ([docs](docs/)) |
 | **Git workflow** | Feature branches, pull requests, Conventional Commits, one change per commit |
 
@@ -95,7 +97,7 @@ The full list of all 16 commits, with dates and hashes, is in **[docs/hardening-
 
 ## DevSecOps pipeline
 
-Every pull request runs two workflows:
+Every pull request runs three workflows:
 
 ```mermaid
 flowchart LR
@@ -103,18 +105,37 @@ flowchart LR
     A --> B[terraform init -backend=false]
     B --> C[terraform validate]
     PR --> D[Checkov scan<br/>with baseline]
+    PR --> E[terraform test<br/>mocked AWS provider]
     C --> M{All green?}
     D --> M
+    E --> M
     M -->|yes| Merge[Merge to main]
     M -->|no| Block[PR blocked]
 ```
 
 - **[`terraform-ci.yml`](.github/workflows/terraform-ci.yml)** checks formatting and validates the configuration with Terraform 1.16.5. It needs no cloud credentials (`-backend=false`) and runs with `contents: read` permissions only.
 - **[`checkov.yml`](.github/workflows/checkov.yml)** runs Checkov with a **[baseline](.checkov.baseline)**. Findings that are already known and reviewed are tolerated, and **any new misconfiguration fails the build**.
+- **[`terraform-test.yml`](.github/workflows/terraform-test.yml)** runs the [security-property tests](tests/security.tftest.hcl) against a mocked AWS provider.
 
 **I tested that the gates actually block bad changes:**
 - I pushed a deliberately misformatted file (PR #6), and the CI failed as expected.
-- I added a deliberately insecure S3 bucket, which produced **7 new findings and exit code 1**. The pipeline blocked it.
+tested the Checkov security gate locally by introducing an intentionally insecure S3 bucket. Checkov detected 7 new findings and returned exit code 1, confirming that the baseline does not suppress new violations.
+
+---
+
+## Security-property tests
+
+`tests/security.tftest.hcl` uses `terraform test` with a **mocked AWS provider**, so it runs in CI without an AWS account. It asserts that the planned configuration keeps the main controls, and fails the build if someone removes one:
+
+| Area | What is asserted |
+| --- | --- |
+| EC2 and network | IMDSv2 required, encrypted root volume, no auto-assigned public IPs |
+| Audit and logging | CloudTrail multi-region with log file validation and KMS, Flow Logs capture `ALL` traffic, 365-day retention, encrypted log groups |
+| Encryption | Rotation enabled on all 6 KMS keys, encrypted SNS topic, Secrets Manager uses a customer-managed key |
+| S3 | Public access blocked, versioning enabled and SSE-KMS on the app and CloudTrail buckets, access logs delivered to the dedicated bucket |
+| IAM | EC2 role policies contain no `Resource: *` |
+
+**What this does not prove:** the provider is mocked, so these tests check the *configuration*, not how the resources behave in a real AWS account. They complement Checkov and static validation, and do not replace a live deployment (see the [roadmap](#roadmap)).
 
 ---
 
@@ -148,16 +169,17 @@ Detailed write-ups:
 | --- | --- |
 | `terraform fmt` / `validate` | ✅ Passing in CI |
 | Checkov security gate | ✅ Passing (no new findings) |
+| Security-property tests (`terraform test`, mocked provider) | ✅ Passing in CI |
 | Negative tests of the CI gates | ✅ Pipeline blocked the bad changes |
 | Live `terraform apply` of the latest version | ⚠️ Not verified |
 
-The original AWS account used for this lab is **no longer available**. The early versions were deployed there, but the later hardening changes were validated with static checks only. The [roadmap](#roadmap) shows how I plan to get runtime evidence without depending on an AWS account.
+The original AWS account used for this lab is **no longer available**. The early versions were deployed there, but the later hardening changes were validated with static checks and mocked tests only. The [roadmap](#roadmap) shows how I plan to get runtime evidence without depending on an AWS account.
 
 ---
 
 ## Run it locally (no AWS account needed)
 
-Requirements: Terraform ≥ 1.11 and Python 3.
+Requirements: Terraform ≥ 1.11 (CI uses 1.16.5) and Python 3.
 
 ```bash
 git clone https://github.com/i-ttalo/terraform-aws-cloud-security-lab.git
@@ -166,6 +188,7 @@ cd terraform-aws-cloud-security-lab
 terraform init -backend=false
 terraform fmt -check -recursive
 terraform validate
+terraform test      # security-property tests, no AWS credentials needed
 
 pip install checkov
 checkov -d . --framework terraform --baseline .checkov.baseline --compact
@@ -174,7 +197,7 @@ checkov -d . --framework terraform --baseline .checkov.baseline --compact
 The numbers in this README can be checked with:
 
 ```bash
-grep -h '^resource "' *.tf | wc -l                    # 68 resources
+grep -h '^resource "' *.tf | wc -l                    # 68 resource blocks
 grep -h '^resource "aws_kms_key"' *.tf | wc -l       # 6 KMS keys
 git log --format=%s | grep -E '^(fix|security):'     # hardening commits (see docs/hardening-history.md)
 checkov -d . --framework terraform --compact --quiet  # full scan without the baseline
@@ -203,8 +226,9 @@ checkov -d . --framework terraform --compact --quiet  # full scan without the ba
 ├── cloudtrail.tf       # Multi-region trail, audit bucket, encrypted SNS
 ├── cloudwatch.tf       # Alarms, CloudTrail log group, KMS key + IAM role
 ├── flow-logs.tf        # VPC Flow Logs with KMS and least-privilege role
+├── tests/              # terraform test: security-property assertions (mocked provider)
 ├── .checkov.baseline   # Reviewed findings tolerated by the CI gate
-├── .github/workflows/  # Terraform CI + Checkov security scan
+├── .github/workflows/  # Terraform CI + Checkov scan + Terraform test
 └── docs/               # Hardening history, security reviews, validation evidence
 ```
 
@@ -213,7 +237,7 @@ checkov -d . --framework terraform --compact --quiet  # full scan without the ba
 ## Roadmap
 
 **Evidence without a live AWS account**
-- [ ] Add `terraform test` with `mock_provider` to check security properties (IMDSv2, no public IP, encryption enabled) in CI
+- [x] Add `terraform test` with `mock_provider` to check security properties in CI
 - [ ] Run `terraform apply` against LocalStack in CI for an end-to-end deployment test
 - [ ] Add `tflint` and a `terraform plan` artifact to the pipeline
 
@@ -234,7 +258,7 @@ checkov -d . --framework terraform --compact --quiet  # full scan without the ba
 
 **Cloud:** AWS: VPC, EC2, IAM, S3, KMS, CloudTrail, CloudWatch, VPC Flow Logs, SNS, Systems Manager, Secrets Manager
 **IaC:** Terraform ≥ 1.11 (AWS provider `~> 6.0`, S3 backend)
-**DevSecOps:** GitHub Actions, Checkov
+**DevSecOps:** GitHub Actions, Checkov, `terraform test`
 **Other:** Git, Linux (Amazon Linux 2023, WSL/Ubuntu), Nginx
 
 ---
@@ -243,4 +267,4 @@ checkov -d . --framework terraform --compact --quiet  # full scan without the ba
 
 I'm **José Ítalo**, a junior engineer looking for my first role in **DevOps, Cloud or Cloud Security**. I built this lab to learn by doing: write the infrastructure, scan it, find the problems, fix them, and document the trade-offs.
 
-
+- **GitHub:** [@i-ttalo](https://github.com/i-ttalo)

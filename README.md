@@ -1,196 +1,246 @@
 # Terraform AWS Cloud Security Lab
 
-Infrastructure-as-Code security lab built with Terraform and AWS. The project demonstrates private networking, IAM least privilege, encryption, centralized audit logging, and security review using Checkov.
+[![Terraform CI](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml/badge.svg?event=pull_request)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/terraform-ci.yml)
+[![Checkov Security Scan](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml/badge.svg?event=pull_request)](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/actions/workflows/checkov.yml)
+![Terraform](https://img.shields.io/badge/Terraform-%E2%89%A5%201.11-7B42BC?logo=terraform&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS-sa--east--1-FF9900?logo=amazonaws&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Scope:** This is a learning and portfolio environment, not a production-ready reference architecture. The current Terraform changes have passed static validation; deployment and runtime validation of those latest changes remain pending.
+**José Ítalo**, Junior DevOps / Cloud / Security engineer, **open to roles**. [GitHub](https://github.com/i-ttalo)
+
+An AWS environment written entirely in Terraform. I started with a basic web server open to the internet, then hardened it step by step using cloud security practices: private networking, least-privilege IAM, encryption with customer-managed KMS keys, centralized audit logging, and a DevSecOps pipeline that blocks insecure infrastructure before it is merged.
+
+> **In short:** 68 Terraform resources · 16 security-hardening commits, one fix each · CI that runs `fmt`, `validate` and Checkov on every pull request · documented security decisions and residual risks.
+
+---
+
+## What this project shows
+
+| Skill | Where to see it |
+| --- | --- |
+| **Infrastructure as Code** | `.tf` files split by concern, remote S3 state with native locking, pinned Terraform and provider versions |
+| **Cloud networking** | VPC with public and private subnets, NAT Gateway, route tables, S3 Gateway VPC Endpoint |
+| **Identity and access** | EC2 instance role with resource-scoped permissions, no SSH or long-lived keys, access through SSM Session Manager |
+| **Data protection** | 6 customer-managed KMS keys with rotation and explicit key policies; encrypted S3, EBS, CloudWatch Logs, SNS and Secrets Manager |
+| **Detection and audit** | Multi-region CloudTrail with log file validation, VPC Flow Logs, S3 server access logs, CloudWatch alarms |
+| **DevSecOps / CI** | GitHub Actions running Terraform checks and a Checkov security gate with a baseline |
+| **Security review** | Triage of every Checkov finding: fixed, accepted with a reason, or tracked ([docs](docs/)) |
+| **Git workflow** | Feature branches, pull requests, Conventional Commits, one change per commit |
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart TB
     Internet((Internet))
-    subgraph AWS["AWS Account"]
-      subgraph VPC["VPC"]
+    subgraph AWS["AWS Account (sa-east-1)"]
+      subgraph VPC["VPC 10.0.0.0/16"]
         IGW[Internet Gateway]
         subgraph PUB["Public Subnet"]
-          NAT[NAT Gateway / Elastic IP]
-          PRT[Public Route Table]
+          NAT[NAT Gateway + Elastic IP]
         end
         subgraph PRIV["Private Subnet"]
-          EC2["EC2: Amazon Linux 2023 / Nginx\nNo public IP / No inbound SG rules"]
-          RT[Private Route Table]
-          VPCE[S3 Gateway VPC Endpoint]
+          EC2["EC2 · Amazon Linux 2023 · Nginx<br/>no public IP · no inbound rules · IMDSv2"]
         end
+        PRT["Private Route Table<br/>0.0.0.0/0 → NAT<br/>S3 prefix list → endpoint"]
+        VPCE[S3 Gateway Endpoint]
       end
-      S3APP[(Private S3 Application Bucket)]
-      S3AUDIT[(CloudTrail Audit Bucket)]
-      S3ACCESS[(S3 Server Access Logs Bucket)]
-      CW[CloudWatch Logs / Alarms]
-      CT[CloudTrail]
-      SSM[Systems Manager / Parameter Store]
+      S3APP[(App bucket<br/>SSE-KMS)]
+      S3AUDIT[(CloudTrail bucket<br/>SSE-KMS)]
+      S3ACCESS[(Access-log bucket<br/>SSE-S3)]
+      CT[CloudTrail<br/>multi-region]
+      CW[CloudWatch Logs<br/>+ Alarms]
+      SNS[SNS<br/>encrypted]
+      SSM[SSM Session Manager<br/>+ Parameter Store]
       SM[Secrets Manager]
-      KMS[AWS KMS Keys]
-      STATE[(Encrypted S3 Terraform Backend)]
     end
-    PRT --> IGW
+    Internet --> IGW
     NAT --> IGW
-    RT -->|Default outbound route| NAT
-    RT --> VPCE
-    EC2 --- RT
-    VPCE -->|GetObject scoped to application bucket| S3APP
-    EC2 -.->|IAM-authorized AWS API access| SSM
-    EC2 -.-> SM
+    PRIV -->|associated| PRT
+    PRT -->|default route| NAT
+    PRT -->|S3 traffic| VPCE
+    VPCE -->|GetObject, app bucket only| S3APP
+    EC2 -.->|IAM role| SSM
+    EC2 -.->|IAM role| SM
     CT --> S3AUDIT
     CT --> CW
-    VPC -->|VPC Flow Logs| CW
-    S3APP -->|Server access logging| S3ACCESS
-    S3AUDIT -->|Server access logging| S3ACCESS
-    KMS -.-> S3APP
-    KMS -.-> S3AUDIT
-    KMS -.-> CW
-    KMS -.-> SM
+    CT --> SNS
+    VPC -->|Flow Logs: ALL traffic| CW
+    S3APP --> S3ACCESS
+    S3AUDIT --> S3ACCESS
 ```
 
-The EC2 instance is in the **private subnet** and explicitly has **no public IP**. Its security group has **no inbound rules**, so the Nginx service is **not a public website**. The public subnet hosts the NAT Gateway used for outbound connectivity from the private subnet. The S3 Gateway VPC Endpoint is associated with the private route table and its policy allows `s3:GetObject` only for objects in the application bucket; it is not a substitute for IAM and bucket-level access controls.
+**How it works:** the web server runs in a **private subnet with no public IP and no inbound security-group rules**, so nothing on the internet can reach it. Administrators connect through **SSM Session Manager**. The private route table sends general outbound traffic to the NAT Gateway, and sends S3 traffic to the Gateway Endpoint, which is attached to the route table rather than the subnet. Every API call in the account is recorded by CloudTrail, and all network traffic in the VPC is captured by Flow Logs.
 
-## Infrastructure
+---
 
-| Area | Terraform implementation |
+## Hardening history
+
+The first version ([`caf1327`](https://github.com/i-ttalo/terraform-aws-cloud-security-lab/commit/caf1327)) had a **public EC2 instance with HTTP open to `0.0.0.0/0` and SSH ingress**. I fixed it one issue at a time, in 16 security commits. These are the most important:
+
+| Before | After | Risk reduced |
+| --- | --- | --- |
+| SSH (22) open in the security group | SSH removed; access through SSM Session Manager | Exposed management port, brute force, key sprawl |
+| EC2 in a public subnet, HTTP from anywhere | EC2 in a private subnet, no ingress, NAT for egress | Direct internet exposure |
+| IMDSv1 allowed | **IMDSv2 required** (`http_tokens = "required"`) | SSRF-based credential theft (Capital One-style) |
+| Default VPC security group allows traffic | Default SG locked down (no rules) | Resources accidentally attached to a permissive SG |
+| Single-region CloudTrail, no validation | Multi-region trail + log file validation | Blind spots in unused regions, log tampering |
+| No network visibility | VPC Flow Logs (`ALL`), 365-day retention, KMS-encrypted | Undetected lateral movement or exfiltration |
+| Unencrypted data at rest | EBS, S3, logs and SNS encrypted with KMS, automatic key rotation | Data exposure from volumes, snapshots and buckets |
+
+The full list of all 16 commits, with dates and hashes, is in **[docs/hardening-history.md](docs/hardening-history.md)**.
+
+---
+
+## DevSecOps pipeline
+
+Every pull request runs two workflows:
+
+```mermaid
+flowchart LR
+    PR[Pull Request] --> A[terraform fmt -check]
+    A --> B[terraform init -backend=false]
+    B --> C[terraform validate]
+    PR --> D[Checkov scan<br/>with baseline]
+    C --> M{All green?}
+    D --> M
+    M -->|yes| Merge[Merge to main]
+    M -->|no| Block[PR blocked]
+```
+
+- **[`terraform-ci.yml`](.github/workflows/terraform-ci.yml)** checks formatting and validates the configuration with Terraform 1.16.5. It needs no cloud credentials (`-backend=false`) and runs with `contents: read` permissions only.
+- **[`checkov.yml`](.github/workflows/checkov.yml)** runs Checkov with a **[baseline](.checkov.baseline)**. Findings that are already known and reviewed are tolerated, and **any new misconfiguration fails the build**.
+
+**I tested that the gates actually block bad changes:**
+- I pushed a deliberately misformatted file (PR #6), and the CI failed as expected.
+- I added a deliberately insecure S3 bucket, which produced **7 new findings and exit code 1**. The pipeline blocked it.
+
+---
+
+## Security findings and decisions
+
+**Checkov 3.4.14, local run on 2026-12-02: 238 passed, 24 failed.**
+
+None of the 24 failures is hidden. The code has no `skip-check` comments and no inline suppressions. All 24 are listed in [`.checkov.baseline`](.checkov.baseline) so they don't block CI, and each one is documented below. The baseline only stops *new* findings from being merged. It does not fix the existing ones.
+
+| Finding | Decision | Reason |
+| --- | --- | --- |
+| `CKV_AWS_145`: access-log bucket not KMS-encrypted | **Accepted** | S3 Server Access Logging does not support SSE-KMS on the destination bucket, so SSE-S3 is required |
+| `CKV2_AWS_34`: SSM parameter not encrypted | **Accepted** | The value (`production`) is not sensitive. Real secrets live in Secrets Manager |
+| `CKV_AWS_109/111/356`: `kms:*` in key policies | **Reviewed, kept open** | This is the standard key-policy statement that delegates key management to IAM. Residual risk documented in the [KMS review](docs/kms-security-review.md) |
+| `CKV2_AWS_57`: no secret rotation | **Tracked** | Needs a rotation Lambda. Listed in the roadmap |
+| `CKV_AWS_144`, `CKV2_AWS_62`: no replication or event notifications | **Deferred** | Cost and complexity are not justified for a lab |
+
+The KMS findings affect **5 key policies**. The 6th key (CloudTrail S3 encryption) has an inline policy that the Checkov checks above don't flag.
+
+Detailed write-ups:
+- [docs/hardening-history.md](docs/hardening-history.md): every security commit
+- [docs/checkov-findings.md](docs/checkov-findings.md): exceptions and residual risk
+- [docs/kms-security-review.md](docs/kms-security-review.md): audit of the five flagged KMS key policies
+- [docs/runtime-validation.md](docs/runtime-validation.md): what has and has not been verified
+
+---
+
+## Project status
+
+| Check | Status |
 | --- | --- |
-| Networking | VPC, public/private subnets, Internet Gateway, NAT Gateway, Elastic IP, route tables |
-| Compute | Amazon Linux 2023 EC2 (`t3.micro`), Nginx bootstrap, encrypted root EBS volume |
-| Network security | EC2 without public IP or inbound security-group rules; restricted default security group |
-| Identity | EC2 instance profile and scoped IAM permissions; no long-lived keys in instance configuration |
-| Private S3 access | Gateway VPC Endpoint on the private route table with application-bucket read scope |
-| Data protection | S3 public access blocks, versioning, encryption, KMS keys, lifecycle rules |
-| Secrets/config | Secrets Manager for application secrets; SSM Parameter Store for non-sensitive environment configuration |
-| Audit | Multi-region CloudTrail, log file validation, encrypted audit destination, SNS topic |
-| Network visibility | VPC Flow Logs (`ALL` traffic) delivered to a KMS-encrypted CloudWatch Log Group |
-| Monitoring | CloudWatch log groups and alarms defined in Terraform |
-| State | S3 backend configured with encryption and native lockfile locking |
+| `terraform fmt` / `validate` | ✅ Passing in CI |
+| Checkov security gate | ✅ Passing (no new findings) |
+| Negative tests of the CI gates | ✅ Pipeline blocked the bad changes |
+| Live `terraform apply` of the latest version | ⚠️ Not verified |
 
-### EC2 security design
+The original AWS account used for this lab is **no longer available**. The early versions were deployed there, but the later hardening changes were validated with static checks only. The [roadmap](#roadmap) shows how I plan to get runtime evidence without depending on an AWS account.
 
-- Amazon Linux 2023 AMI selected from the AWS-owned image catalog.
-- IMDSv2 enforced (`http_tokens = "required"`).
-- Encrypted EBS root device and EC2 detailed monitoring enabled.
-- No public IP and no security-group ingress; administrative access is designed around Systems Manager rather than public SSH. Actual Session Manager connectivity requires working agent, IAM permissions, and network access and should be verified separately.
-- Outbound security-group traffic is currently unrestricted (`0.0.0.0/0`, all protocols); this is a documented hardening opportunity.
-- `ignore_changes = [ami]` avoids replacement due solely to new AMI discovery. It does **not** constitute automatic operating-system patching.
+---
 
-## Logging, encryption, and retention
+## Run it locally (no AWS account needed)
 
-### CloudTrail
-
-CloudTrail is configured for multi-region auditing with log-file validation, a KMS-encrypted audit destination, and an SNS notification topic. The audit bucket has versioning and lifecycle rules. Its noncurrent object versions become eligible for expiration after 365 days; this is **not** a 365-day retention guarantee or expiration policy for current object versions.
-
-### S3 server access logs
-
-The application and CloudTrail buckets deliver S3 server access logs to a dedicated bucket. The destination uses **SSE-S3 (`AES256`)**, as required for compatibility with S3 Server Access Logging. The bucket has public access blocking, bucket-owner-enforced object ownership, versioning, scoped write permissions for the S3 logging service, and lifecycle management for noncurrent versions and incomplete multipart uploads.
-
-### VPC Flow Logs
-
-VPC Flow Logs are configured at VPC scope for `ALL` traffic. Logs are sent to `/aws/vpc/flow-logs` in CloudWatch Logs with **365 days** of retention and a dedicated KMS key. The KMS key policy restricts the CloudWatch Logs service's use of the key by encryption context for that log group.
-
-### Application and infrastructure monitoring
-
-Terraform includes CloudWatch alarms and log-group resources. Static checks do not establish that log ingestion, agent bootstrap, alarm notifications, or end-to-end observability have been verified in a live deployment. Runtime verification for the latest changes is pending.
-
-## Terraform state
-
-The S3 backend is configured in `backend.tf` with encryption and `use_lockfile = true` for state locking. Backend bucket access controls, actual encryption configuration, and historical state migration require separate AWS-side verification. Never commit `terraform.tfstate`, backups, `.tfvars` containing sensitive data, or credentials.
-
-## Security scanning and decisions
-
-**Latest local baseline (Checkov 3.4.14, Terraform framework):**
-
-| Result | Checks |
-| --- | ---: |
-| Passed | 238 |
-| Failed | 24 |
-| Skipped | 0 |
-
-The 24 findings are **not** automatically equivalent to 24 exploitable vulnerabilities. They require contextual review. Security decisions and outstanding work are recorded in:
-
-- [`docs/checkov-findings.md`](docs/checkov-findings.md) — exceptions, residual risk, and pending controls.
-- [`docs/kms-security-review.md`](docs/kms-security-review.md) — KMS policy review.
-
-Examples of contextual decisions:
-
-- The SSM environment parameter uses `String` for the non-sensitive value `production`.
-- The S3 server access log destination uses SSE-S3 for service compatibility, rather than forcing SSE-KMS solely to satisfy a generic policy.
-- KMS key-policy wildcards require evaluation in their **key-policy context**; the IAM/KMS findings have not all been formally closed.
-
-**Outstanding improvements** include reviewing remaining IAM/KMS findings individually, evaluating Secrets Manager automatic rotation, narrowing EC2 egress where feasible, and deciding whether event notifications or cross-region replication are warranted. No Checkov findings have been silently suppressed.
-
-## Validation
-
-The following local static checks have been reported as successful:
+Requirements: Terraform ≥ 1.11 and Python 3.
 
 ```bash
-terraform fmt -check -recursive
-terraform validate
-git diff --check
-```
+git clone https://github.com/i-ttalo/terraform-aws-cloud-security-lab.git
+cd terraform-aws-cloud-security-lab
 
-Run the security scan locally:
-
-```bash
-checkov -d . --framework terraform --compact
-```
-
-These are **static checks**. They do not prove that resources are deployed, that AWS integration is operational, or that the latest changes have been tested with `terraform apply`.
-
-## Safe reproduction
-
-**Prerequisites:** Terraform, AWS provider-compatible credentials if provisioning is intended, and Checkov for local security scanning. Review expected AWS charges and permissions before provisioning.
-
-To inspect and validate configuration without provisioning AWS resources:
-
-```bash
 terraform init -backend=false
 terraform fmt -check -recursive
 terraform validate
-checkov -d . --framework terraform --compact
+
+pip install checkov
+checkov -d . --framework terraform --baseline .checkov.baseline --compact
 ```
 
-Do not run `terraform apply`, `terraform destroy`, or migrate backend state casually. Confirm the AWS account, region, remote state, variables, and expected cost first. Use the correct state and a reviewed plan for any deployment or teardown.
+The numbers in this README can be checked with:
 
-## Costs and cleanup considerations
+```bash
+grep -h '^resource "' *.tf | wc -l                    # 68 resources
+grep -h '^resource "aws_kms_key"' *.tf | wc -l       # 6 KMS keys
+git log --format=%s | grep -E '^(fix|security):'     # hardening commits (see docs/hardening-history.md)
+checkov -d . --framework terraform --compact --quiet  # full scan without the baseline
+```
 
-This lab can generate **real AWS costs**, particularly for the NAT Gateway, Elastic IP/public IPv4 usage, EC2, KMS keys, CloudWatch Logs, S3 storage/requests, and monitoring. A stopped EC2 instance does not stop all network or storage charges. Backend state resources and retained log buckets may outlive application resources. Confirm cleanup using the correct Terraform state and inspect remaining AWS resources manually after any authorized teardown.
+> ⚠️ **Cost warning:** `terraform apply` creates billable resources (NAT Gateway, Elastic IP, KMS keys, CloudWatch Logs, EC2). Review the plan, the AWS account and the region first, and run `terraform destroy` with the correct state when you finish.
 
-## Project structure
+---
+
+## Repository layout
 
 ```text
 .
-├── backend.tf                # Remote state and locking
-├── main.tf                   # Provider, VPC, subnets, routes, NAT
-├── ec2.tf                    # Private EC2 and bootstrap
-├── security.tf               # Security groups
-├── endpoints.tf              # S3 Gateway VPC Endpoint
-├── iam.tf                    # Instance role and IAM permissions
-├── parameters.tf             # SSM Parameter Store
-├── secrets.tf                # Secrets Manager and KMS
-├── s3.tf                     # Application bucket and lifecycle
-├── s3-access-logs.tf         # S3 access log destination and sources
-├── cloudtrail.tf             # CloudTrail, audit storage, notifications
-├── cloudwatch.tf             # Log groups and CloudWatch alarms
-├── flow-logs.tf              # VPC Flow Logs and KMS
-├── outputs.tf                # VPC and private subnet IDs
-├── variables.tf              # Configurable variables
-└── docs/
-    ├── checkov-findings.md
-    └── kms-security-review.md
+├── main.tf             # Terraform/provider versions, VPC, subnets, IGW, NAT, route tables
+├── backend.tf          # Remote state on S3 with encryption + native lockfile
+├── variables.tf        # Region and CIDR inputs
+├── outputs.tf          # VPC and subnet IDs
+├── ec2.tf              # Private EC2 (IMDSv2, encrypted EBS, Nginx bootstrap)
+├── security.tf         # Security groups + locked-down default SG
+├── iam.tf              # Instance role, scoped S3/KMS access, SSM core policy
+├── endpoints.tf        # S3 Gateway VPC Endpoint with restrictive policy
+├── s3.tf               # App bucket: KMS, versioning, lifecycle, public access block
+├── s3-access-logs.tf   # Dedicated S3 server-access-log bucket
+├── secrets.tf          # Secrets Manager + dedicated KMS key
+├── parameters.tf       # SSM Parameter Store (non-sensitive config)
+├── cloudtrail.tf       # Multi-region trail, audit bucket, encrypted SNS
+├── cloudwatch.tf       # Alarms, CloudTrail log group, KMS key + IAM role
+├── flow-logs.tf        # VPC Flow Logs with KMS and least-privilege role
+├── .checkov.baseline   # Reviewed findings tolerated by the CI gate
+├── .github/workflows/  # Terraform CI + Checkov security scan
+└── docs/               # Hardening history, security reviews, validation evidence
 ```
 
-## Technology stack
+---
 
-Terraform · AWS VPC · EC2 · Amazon Linux 2023 · Nginx · IAM · Systems Manager · S3 · KMS · Secrets Manager · CloudTrail · CloudWatch · VPC Flow Logs · Checkov · Git/GitHub
+## Roadmap
+
+**Evidence without a live AWS account**
+- [ ] Add `terraform test` with `mock_provider` to check security properties (IMDSv2, no public IP, encryption enabled) in CI
+- [ ] Run `terraform apply` against LocalStack in CI for an end-to-end deployment test
+- [ ] Add `tflint` and a `terraform plan` artifact to the pipeline
+
+**Security improvements**
+- [ ] Separate KMS key administrators from key users instead of the single account-root `kms:*` statement
+- [ ] Restrict EC2 egress to the required ports and destinations only
+- [ ] Add VPC Interface Endpoints for SSM so management traffic does not go through NAT
+- [ ] Enable Secrets Manager automatic rotation
+- [ ] Connect the CloudWatch alarms to the SNS topic for notifications
+- [ ] Use GitHub OIDC → AWS IAM role for keyless deployments from CI
+
+**Runtime validation**
+- [ ] Re-deploy in a fresh account and collect evidence (SSM session, Flow Logs, CloudTrail delivery). See the [test plan](docs/runtime-validation.md#future-runtime-verification)
+
+---
+
+## Tech stack
+
+**Cloud:** AWS: VPC, EC2, IAM, S3, KMS, CloudTrail, CloudWatch, VPC Flow Logs, SNS, Systems Manager, Secrets Manager
+**IaC:** Terraform ≥ 1.11 (AWS provider `~> 6.0`, S3 backend)
+**DevSecOps:** GitHub Actions, Checkov
+**Other:** Git, Linux (Amazon Linux 2023, WSL/Ubuntu), Nginx
+
+---
+
+## About me
+
+I'm **José Ítalo**, a junior engineer looking for my first role in **DevOps, Cloud or Cloud Security**. I built this lab to learn by doing: write the infrastructure, scan it, find the problems, fix them, and document the trade-offs.
 
 
-## Runtime Validation
-
-See [Runtime Validation and Evidence](docs/runtime-validation.md)
-for verified checks, deployment limitations, and the future
-AWS runtime testing plan.

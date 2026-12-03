@@ -187,3 +187,10 @@ This lab can generate **real AWS costs**, particularly for the NAT Gateway, Elas
 ## Technology stack
 
 Terraform · AWS VPC · EC2 · Amazon Linux 2023 · Nginx · IAM · Systems Manager · S3 · KMS · Secrets Manager · CloudTrail · CloudWatch · VPC Flow Logs · Checkov · Git/GitHub
+
+
+## Runtime Validation
+
+See [Runtime Validation and Evidence](docs/runtime-validation.md)
+for verified checks, deployment limitations, and the future
+AWS runtime testing plan.

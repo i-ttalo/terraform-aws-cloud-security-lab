@@ -1,5 +1,38 @@
+
+name: Terraform Security Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  security-tests:
+    name: Terraform Security Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.5
+
+      - name: Initialize Terraform without remote backend
+        run: terraform init -backend=false -input=false
+
+      - name: Run security-property tests
+        run: terraform test -no-color
+
       - name: Guard - no inbound rules in code
         run: |
-          if grep -EnH 'aws_vpc_security_group_ingress_rule|^\s*ingress\s*\{' *.tf; then
-            echo "Inbound rules found"; exit 1
+          if grep -EnH 'aws_vpc_security_group_ingress_rule|^[[:space:]]*ingress[[:space:]]*\{' -- *.tf; then
+            echo "Inbound rules found"
+            exit 1
           fi

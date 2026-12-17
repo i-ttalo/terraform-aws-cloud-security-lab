@@ -1,3 +1,7 @@
+locals {
+  cloudtrail_trail_arn = "arn:aws:cloudtrail:${var.aws_region}:${data.aws_caller_identity.current.account_id}:trail/cloud-security-lab-trail"
+}
+
 resource "aws_s3_bucket" "cloudtrail_logs" {
   bucket = "${var.project_prefix}-cloudtrail-${data.aws_caller_identity.current.account_id}"
 
@@ -43,8 +47,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail_logs" {
     }
   }
 }
-
-
 
 resource "aws_kms_key" "cloudtrail" {
   description             = "KMS key for CloudTrail audit logs encryption"
@@ -119,6 +121,12 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
 
         Action   = "s3:GetBucketAcl"
         Resource = aws_s3_bucket.cloudtrail_logs.arn
+
+        Condition = {
+          StringEquals = {
+            "aws:SourceArn" = local.cloudtrail_trail_arn
+          }
+        }
       },
       {
         Sid    = "CloudTrailWrite"
@@ -130,6 +138,12 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
 
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.cloudtrail_logs.arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+
+        Condition = {
+          StringEquals = {
+            "aws:SourceArn" = local.cloudtrail_trail_arn
+          }
+        }
       }
     ]
   })
@@ -187,9 +201,7 @@ data "aws_iam_policy_document" "cloudtrail_sns" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values = [
-        "arn:aws:cloudtrail:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:trail/cloud-security-lab-trail"
-      ]
+      values   = [local.cloudtrail_trail_arn]
     }
   }
 }

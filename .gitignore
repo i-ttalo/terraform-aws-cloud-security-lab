@@ -8,3 +8,6 @@
 *.deb
 ssm-debug.txt
 test.txt
+
+# Local Terraform backend configuration
+backend.hcl

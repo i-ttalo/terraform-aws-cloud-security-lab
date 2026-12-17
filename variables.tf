@@ -15,3 +15,14 @@ variable "private_subnet_cidr" {
   type        = string
   default     = "10.0.1.0/24"
 }
+
+variable "project_prefix" {
+  description = "Prefix for globally unique AWS resource names"
+  type        = string
+  default     = "cloud-security-lab"
+
+  validation {
+    condition     = can(regex("^[a-z0-9-]{3,24}$", var.project_prefix))
+    error_message = "Use 3 to 24 lowercase letters, numbers or hyphens."
+  }
+}

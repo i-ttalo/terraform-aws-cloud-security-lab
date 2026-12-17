@@ -1,5 +1,5 @@
 resource "aws_s3_bucket" "cloudtrail_logs" {
-  bucket = "ittalo-cloud-security-cloudtrail-logs-2026"
+  bucket = "${var.project_prefix}-cloudtrail-${data.aws_caller_identity.current.account_id}"
 
   tags = {
     Name = "cloud-security-lab-cloudtrail-logs"

@@ -1,5 +1,5 @@
 resource "aws_s3_bucket" "access_logs" {
-  bucket = "ittalo-cloud-security-access-logs-2026"
+  bucket = "${var.project_prefix}-access-logs-${data.aws_caller_identity.current.account_id}"
 
   tags = {
     Name = "cloud-security-lab-access-logs"

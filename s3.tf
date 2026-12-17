@@ -1,5 +1,5 @@
 resource "aws_s3_bucket" "app_files" {
-  bucket = "ittalo-cloud-security-lab-2026"
+  bucket = "${var.project_prefix}-app-${data.aws_caller_identity.current.account_id}"
 
   tags = {
     Name = "cloud-security-lab-files"

@@ -26,3 +26,15 @@ variable "project_prefix" {
     error_message = "Use 3 to 24 lowercase letters, numbers or hyphens."
   }
 }
+
+variable "enable_nat_gateway" {
+  description = "Enable NAT Gateway for outbound internet access from private subnets"
+  type        = bool
+  default     = false
+}
+
+variable "enable_ec2" {
+  description = "Enable the private EC2 instance for lab testing"
+  type        = bool
+  default     = false
+}

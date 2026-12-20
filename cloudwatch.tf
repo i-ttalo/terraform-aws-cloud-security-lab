@@ -4,6 +4,8 @@
 # ============================================================
 
 resource "aws_cloudwatch_metric_alarm" "high_cpu" {
+  count = var.enable_ec2 ? 1 : 0
+
   alarm_name          = "terraform-ec2-high-cpu"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 3
@@ -14,7 +16,7 @@ resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   threshold           = 80
 
   dimensions = {
-    InstanceId = aws_instance.web.id
+    InstanceId = aws_instance.web[0].id
   }
 }
 
@@ -24,6 +26,7 @@ resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "failed_login" {
+  count             = var.enable_ec2 ? 1 : 0
   alarm_name        = "failed-login-alarm"
   alarm_description = "Detects 5 or more failed login attempts within 5 minutes"
 
@@ -39,10 +42,22 @@ resource "aws_cloudwatch_metric_alarm" "failed_login" {
   treat_missing_data = "notBreaching"
 }
 
+resource "aws_cloudwatch_log_group" "ec2" {
+  count             = var.enable_ec2 ? 1 : 0
+  name              = "/cloud-security-lab/ec2"
+  retention_in_days = 14
+
+  tags = {
+    Environment = "Security-Lab"
+    Name        = "ec2-security-logs"
+  }
+}
+
 resource "aws_cloudwatch_log_metric_filter" "failed_login" {
+  count          = var.enable_ec2 ? 1 : 0
   name           = "failed-login-filter"
   pattern        = "\"SECURITY Failed login\""
-  log_group_name = "/cloud-security-lab/ec2"
+  log_group_name = aws_cloudwatch_log_group.ec2[0].name
 
   metric_transformation {
     name      = "FailedLoginCount"

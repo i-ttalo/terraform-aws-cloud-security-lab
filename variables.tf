@@ -38,3 +38,9 @@ variable "enable_ec2" {
   type        = bool
   default     = false
 }
+
+variable "enable_flow_logs_custom_kms" {
+  description = "Use a customer-managed KMS key for VPC Flow Logs"
+  type        = bool
+  default     = false
+}

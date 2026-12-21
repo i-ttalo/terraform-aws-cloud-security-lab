@@ -50,3 +50,9 @@ variable "enable_secrets_custom_kms" {
   type        = bool
   default     = false
 }
+
+variable "enable_s3_custom_kms" {
+  description = "Use a customer-managed KMS key for application S3 bucket"
+  type        = bool
+  default     = false
+}

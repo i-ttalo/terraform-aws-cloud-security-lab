@@ -23,22 +23,22 @@ resource "aws_iam_role_policy" "ec2_s3_read" {
   policy = jsonencode({
     Version = "2012-10-17"
 
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "s3:GetObject"
-        ]
-        Resource = "${aws_s3_bucket.app_files.arn}/*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "kms:Decrypt"
-        ]
-        Resource = aws_kms_key.s3.arn
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = "${aws_s3_bucket.app_files.arn}/*"
+        }
+      ],
+      var.enable_s3_custom_kms ? [
+        {
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt"]
+          Resource = aws_kms_key.s3[0].arn
+        }
+      ] : []
+    )
   })
 }
 

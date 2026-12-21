@@ -157,8 +157,9 @@ resource "aws_cloudtrail" "main" {
   name                       = "cloud-security-lab-trail"
   s3_bucket_name             = aws_s3_bucket.cloudtrail_logs.id
   kms_key_id                 = var.enable_cloudtrail_custom_kms ? aws_kms_key.cloudtrail[0].arn : null
-  cloud_watch_logs_group_arn = aws_cloudwatch_log_group.cloudtrail.arn
-  cloud_watch_logs_role_arn  = aws_iam_role.cloudtrail_cloudwatch.arn
+  cloud_watch_logs_group_arn = var.enable_cloudtrail_cloudwatch_delivery ? aws_cloudwatch_log_group.cloudtrail.arn : null
+
+  cloud_watch_logs_role_arn  = var.enable_cloudtrail_cloudwatch_delivery ? aws_iam_role.cloudtrail_cloudwatch.arn : null
   enable_log_file_validation = true
   sns_topic_name             = aws_sns_topic.cloudtrail_notifications.name
   is_multi_region_trail      = true

@@ -74,3 +74,9 @@ variable "enable_cloudtrail_sns_custom_kms" {
   type        = bool
   default     = false
 }
+
+variable "enable_cloudtrail_cloudwatch_delivery" {
+  description = "Enable CloudTrail delivery to CloudWatch Logs"
+  type        = bool
+  default     = false
+}

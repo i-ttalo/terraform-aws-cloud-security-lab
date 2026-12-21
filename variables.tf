@@ -62,3 +62,9 @@ variable "enable_cloudtrail_logs_custom_kms" {
   type        = bool
   default     = false
 }
+
+variable "enable_cloudtrail_custom_kms" {
+  description = "Use a customer-managed KMS key for CloudTrail S3 logs"
+  type        = bool
+  default     = false
+}

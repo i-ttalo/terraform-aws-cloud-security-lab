@@ -50,6 +50,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail_logs" {
 
 resource "aws_kms_key" "cloudtrail" {
   description             = "KMS key for CloudTrail audit logs encryption"
+  count                   = var.enable_cloudtrail_custom_kms ? 1 : 0
   deletion_window_in_days = 7
   enable_key_rotation     = true
 
@@ -98,8 +99,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "cloudtrail_logs" 
 
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.cloudtrail.arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = var.enable_cloudtrail_custom_kms ? "aws:kms" : "AES256"
+
+      kms_master_key_id = var.enable_cloudtrail_custom_kms ? aws_kms_key.cloudtrail[0].arn : null
     }
   }
 }
@@ -152,7 +154,7 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
 resource "aws_cloudtrail" "main" {
   name                       = "cloud-security-lab-trail"
   s3_bucket_name             = aws_s3_bucket.cloudtrail_logs.id
-  kms_key_id                 = aws_kms_key.cloudtrail.arn
+  kms_key_id                 = var.enable_cloudtrail_custom_kms ? aws_kms_key.cloudtrail[0].arn : null
   cloud_watch_logs_group_arn = aws_cloudwatch_log_group.cloudtrail.arn
   cloud_watch_logs_role_arn  = aws_iam_role.cloudtrail_cloudwatch.arn
   enable_log_file_validation = true

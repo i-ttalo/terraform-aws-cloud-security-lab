@@ -11,3 +11,7 @@ test.txt
 
 # Local Terraform backend configuration
 backend.hcl
+
+# Terraform saved plans
+*.tfplan
+*.tfplan.*

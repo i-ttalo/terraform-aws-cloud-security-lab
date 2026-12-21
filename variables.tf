@@ -44,3 +44,9 @@ variable "enable_flow_logs_custom_kms" {
   type        = bool
   default     = false
 }
+
+variable "enable_secrets_custom_kms" {
+  description = "Use a customer-managed KMS key for Secrets Manager"
+  type        = bool
+  default     = false
+}

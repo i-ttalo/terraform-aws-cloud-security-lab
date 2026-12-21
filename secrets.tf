@@ -17,9 +17,10 @@ resource "aws_kms_alias" "secrets" {
 }
 
 resource "aws_secretsmanager_secret" "database" {
-  name        = "cloud-security-lab/database"
-  description = "Database credentials for Cloud Security Lab"
-  kms_key_id  = var.enable_secrets_custom_kms ? aws_kms_key.secrets[0].arn : null
+  name                    = "cloud-security-lab/database"
+  description             = "Database credentials for Cloud Security Lab"
+  kms_key_id              = var.enable_secrets_custom_kms ? aws_kms_key.secrets[0].arn : null
+  recovery_window_in_days = 7
 }
 
 resource "aws_iam_role_policy" "ec2_secrets_read" {

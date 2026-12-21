@@ -68,3 +68,9 @@ variable "enable_cloudtrail_custom_kms" {
   type        = bool
   default     = false
 }
+
+variable "enable_cloudtrail_sns_custom_kms" {
+  description = "Use a customer-managed KMS key for CloudTrail SNS notifications"
+  type        = bool
+  default     = false
+}

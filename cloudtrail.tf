@@ -170,8 +170,9 @@ resource "aws_cloudtrail" "main" {
 }
 
 resource "aws_sns_topic" "cloudtrail_notifications" {
-  name              = "cloud-security-lab-cloudtrail-notifications"
-  kms_master_key_id = aws_kms_key.cloudtrail_sns.arn
+  name = "cloud-security-lab-cloudtrail-notifications"
+
+  kms_master_key_id = var.enable_cloudtrail_sns_custom_kms ? aws_kms_key.cloudtrail_sns[0].arn : null
 
   tags = {
     Name = "cloudtrail-notifications"
@@ -215,6 +216,7 @@ resource "aws_sns_topic_policy" "cloudtrail_notifications" {
 
 resource "aws_kms_key" "cloudtrail_sns" {
   description             = "KMS key for CloudTrail SNS notifications"
+  count                   = var.enable_cloudtrail_sns_custom_kms ? 1 : 0
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.cloudtrail_sns_kms.json

@@ -144,12 +144,14 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
         Condition = {
           StringEquals = {
             "aws:SourceArn" = local.cloudtrail_trail_arn
+            "s3:x-amz-acl"  = "bucket-owner-full-control"
           }
         }
       }
     ]
   })
 }
+
 
 resource "aws_cloudtrail" "main" {
   name                       = "cloud-security-lab-trail"

@@ -72,6 +72,7 @@ resource "aws_cloudwatch_log_metric_filter" "failed_login" {
 
 resource "aws_kms_key" "cloudtrail_logs" {
   description             = "KMS key for CloudTrail CloudWatch Logs"
+  count                   = var.enable_cloudtrail_logs_custom_kms ? 1 : 0
   enable_key_rotation     = true
   deletion_window_in_days = 30
 
@@ -130,7 +131,9 @@ data "aws_iam_policy_document" "cloudtrail_logs_kms" {
 }
 
 resource "aws_kms_key_policy" "cloudtrail_logs" {
-  key_id = aws_kms_key.cloudtrail_logs.id
+  count = var.enable_cloudtrail_logs_custom_kms ? 1 : 0
+
+  key_id = aws_kms_key.cloudtrail_logs[0].id
   policy = data.aws_iam_policy_document.cloudtrail_logs_kms.json
 }
 
@@ -139,9 +142,11 @@ resource "aws_kms_key_policy" "cloudtrail_logs" {
 # ============================================================
 
 resource "aws_cloudwatch_log_group" "cloudtrail" {
-  name              = "/aws/cloudtrail/cloud-security-lab"
-  retention_in_days = 365
-  kms_key_id        = aws_kms_key.cloudtrail_logs.arn
+  name = "/aws/cloudtrail/cloud-security-lab"
+
+  retention_in_days = var.enable_cloudtrail_logs_custom_kms ? 365 : 14
+
+  kms_key_id = var.enable_cloudtrail_logs_custom_kms ? aws_kms_key.cloudtrail_logs[0].arn : null
 
   depends_on = [
     aws_kms_key_policy.cloudtrail_logs

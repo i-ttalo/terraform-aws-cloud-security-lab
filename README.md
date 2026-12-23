@@ -268,3 +268,15 @@ checkov -d . --framework terraform --compact --quiet  # full scan without the ba
 I'm **José Ítalo**, a junior engineer looking for my first role in **DevOps, Cloud or Cloud Security**. I built this lab to learn by doing: write the infrastructure, scan it, find the problems, fix them, and document the trade-offs.
 
 - **GitHub:** [@i-ttalo](https://github.com/i-ttalo)
+
+## Infrastructure Teardown
+
+The AWS Cloud Security Lab was successfully decommissioned
+using Terraform, with 49 managed resources destroyed and
+the remote state backend preserved.
+
+The process included audit-log backups, S3 cleanup,
+credential validation, and post-destroy verification.
+
+See the [Infrastructure Teardown and Validation](docs/infrastructure-teardown.md)
+documentation for the complete procedure.

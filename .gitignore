@@ -15,3 +15,5 @@ backend.hcl
 # Terraform saved plans
 *.tfplan
 *.tfplan.*
+terraform-state-backup.json
+destroy.tfplan

@@ -77,21 +77,29 @@ mock_provider "aws" {
   }
 }
 
+
 run "ec2_and_network_hardening" {
   command = apply
 
+  variables {
+    enable_ec2 = true
+  }
+
   assert {
-    condition     = aws_instance.web.metadata_options[0].http_tokens == "required"
+    condition     = aws_instance.web[0].metadata_options[0].http_tokens == "required"
     error_message = "EC2 must enforce IMDSv2."
   }
+
   assert {
-    condition     = aws_instance.web.root_block_device[0].encrypted == true
+    condition     = aws_instance.web[0].root_block_device[0].encrypted == true
     error_message = "EC2 root volume must be encrypted."
   }
+
   assert {
     condition     = aws_subnet.private-subnet.map_public_ip_on_launch != true
     error_message = "Private subnet must not assign public IPs."
   }
+
   assert {
     condition     = aws_subnet.public_subnet.map_public_ip_on_launch == false
     error_message = "Public subnet must not auto-assign public IPs."
@@ -100,6 +108,12 @@ run "ec2_and_network_hardening" {
 
 run "audit_and_logging" {
   command = apply
+
+  variables {
+    enable_cloudtrail_custom_kms      = true
+    enable_cloudtrail_logs_custom_kms = true
+    enable_flow_logs_custom_kms       = true
+  }
 
   assert {
     condition     = aws_cloudtrail.main.is_multi_region_trail == true
@@ -130,12 +144,25 @@ run "audit_and_logging" {
 run "encryption" {
   command = apply
 
+  variables {
+    enable_cloudtrail_custom_kms      = true
+    enable_cloudtrail_sns_custom_kms  = true
+    enable_cloudtrail_logs_custom_kms = true
+    enable_flow_logs_custom_kms       = true
+    enable_s3_custom_kms              = true
+    enable_secrets_custom_kms         = true
+  }
+
   assert {
     condition = alltrue([
-      for k in [
-        aws_kms_key.cloudtrail, aws_kms_key.cloudtrail_sns, aws_kms_key.cloudtrail_logs,
-        aws_kms_key.flow_logs, aws_kms_key.s3, aws_kms_key.secrets
-      ] : k.enable_key_rotation
+      for k in concat(
+        aws_kms_key.cloudtrail,
+        aws_kms_key.cloudtrail_sns,
+        aws_kms_key.cloudtrail_logs,
+        aws_kms_key.flow_logs,
+        aws_kms_key.s3,
+        aws_kms_key.secrets
+      ) : k.enable_key_rotation
     ])
     error_message = "All 6 KMS keys must have rotation enabled."
   }
@@ -151,6 +178,11 @@ run "encryption" {
 
 run "s3_protection" {
   command = apply
+
+  variables {
+    enable_s3_custom_kms         = true
+    enable_cloudtrail_custom_kms = true
+  }
 
   assert {
     condition = alltrue([

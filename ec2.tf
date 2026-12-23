@@ -19,6 +19,7 @@ data "aws_ami" "amazon_linux" {
 }
 
 resource "aws_instance" "web" {
+  count                       = var.enable_ec2 ? 1 : 0
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
   monitoring                  = true

@@ -1,5 +1,9 @@
+locals {
+  cloudtrail_trail_arn = "arn:aws:cloudtrail:${var.aws_region}:${data.aws_caller_identity.current.account_id}:trail/cloud-security-lab-trail"
+}
+
 resource "aws_s3_bucket" "cloudtrail_logs" {
-  bucket = "ittalo-cloud-security-cloudtrail-logs-2026"
+  bucket = "${var.project_prefix}-cloudtrail-${data.aws_caller_identity.current.account_id}"
 
   tags = {
     Name = "cloud-security-lab-cloudtrail-logs"
@@ -44,10 +48,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail_logs" {
   }
 }
 
-
-
 resource "aws_kms_key" "cloudtrail" {
   description             = "KMS key for CloudTrail audit logs encryption"
+  count                   = var.enable_cloudtrail_custom_kms ? 1 : 0
   deletion_window_in_days = 7
   enable_key_rotation     = true
 
@@ -96,8 +99,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "cloudtrail_logs" 
 
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.cloudtrail.arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = var.enable_cloudtrail_custom_kms ? "aws:kms" : "AES256"
+
+      kms_master_key_id = var.enable_cloudtrail_custom_kms ? aws_kms_key.cloudtrail[0].arn : null
     }
   }
 }
@@ -119,6 +123,12 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
 
         Action   = "s3:GetBucketAcl"
         Resource = aws_s3_bucket.cloudtrail_logs.arn
+
+        Condition = {
+          StringEquals = {
+            "aws:SourceArn" = local.cloudtrail_trail_arn
+          }
+        }
       },
       {
         Sid    = "CloudTrailWrite"
@@ -130,17 +140,26 @@ resource "aws_s3_bucket_policy" "cloudtrail_logs" {
 
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.cloudtrail_logs.arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+
+        Condition = {
+          StringEquals = {
+            "aws:SourceArn" = local.cloudtrail_trail_arn
+            "s3:x-amz-acl"  = "bucket-owner-full-control"
+          }
+        }
       }
     ]
   })
 }
 
+
 resource "aws_cloudtrail" "main" {
   name                       = "cloud-security-lab-trail"
   s3_bucket_name             = aws_s3_bucket.cloudtrail_logs.id
-  kms_key_id                 = aws_kms_key.cloudtrail.arn
-  cloud_watch_logs_group_arn = aws_cloudwatch_log_group.cloudtrail.arn
-  cloud_watch_logs_role_arn  = aws_iam_role.cloudtrail_cloudwatch.arn
+  kms_key_id                 = var.enable_cloudtrail_custom_kms ? aws_kms_key.cloudtrail[0].arn : null
+  cloud_watch_logs_group_arn = var.enable_cloudtrail_cloudwatch_delivery ? aws_cloudwatch_log_group.cloudtrail.arn : null
+
+  cloud_watch_logs_role_arn  = var.enable_cloudtrail_cloudwatch_delivery ? aws_iam_role.cloudtrail_cloudwatch.arn : null
   enable_log_file_validation = true
   sns_topic_name             = aws_sns_topic.cloudtrail_notifications.name
   is_multi_region_trail      = true
@@ -154,8 +173,9 @@ resource "aws_cloudtrail" "main" {
 }
 
 resource "aws_sns_topic" "cloudtrail_notifications" {
-  name              = "cloud-security-lab-cloudtrail-notifications"
-  kms_master_key_id = aws_kms_key.cloudtrail_sns.arn
+  name = "cloud-security-lab-cloudtrail-notifications"
+
+  kms_master_key_id = var.enable_cloudtrail_sns_custom_kms ? aws_kms_key.cloudtrail_sns[0].arn : null
 
   tags = {
     Name = "cloudtrail-notifications"
@@ -187,9 +207,7 @@ data "aws_iam_policy_document" "cloudtrail_sns" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values = [
-        "arn:aws:cloudtrail:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:trail/cloud-security-lab-trail"
-      ]
+      values   = [local.cloudtrail_trail_arn]
     }
   }
 }
@@ -201,6 +219,7 @@ resource "aws_sns_topic_policy" "cloudtrail_notifications" {
 
 resource "aws_kms_key" "cloudtrail_sns" {
   description             = "KMS key for CloudTrail SNS notifications"
+  count                   = var.enable_cloudtrail_sns_custom_kms ? 1 : 0
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.cloudtrail_sns_kms.json

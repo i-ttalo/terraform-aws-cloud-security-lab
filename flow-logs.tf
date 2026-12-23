@@ -1,8 +1,9 @@
 # 1. CloudWatch Log Group
 resource "aws_cloudwatch_log_group" "flow_log_group" {
   name              = "/aws/vpc/flow-logs"
-  retention_in_days = 365
-  kms_key_id        = aws_kms_key.flow_logs.arn
+  retention_in_days = var.enable_flow_logs_custom_kms ? 365 : 14
+
+  kms_key_id = var.enable_flow_logs_custom_kms ? aws_kms_key.flow_logs[0].arn : null
 
   depends_on = [
     aws_kms_key_policy.flow_logs
@@ -19,11 +20,13 @@ resource "aws_iam_role" "flow_log_role" {
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
+
     Statement = [
       {
         Sid    = "AllowVPCFlowLogs"
         Effect = "Allow"
         Action = "sts:AssumeRole"
+
         Principal = {
           Service = "vpc-flow-logs.amazonaws.com"
         }
@@ -78,6 +81,8 @@ resource "aws_flow_log" "vpc_flow_log" {
 }
 
 resource "aws_kms_key" "flow_logs" {
+  count = var.enable_flow_logs_custom_kms ? 1 : 0
+
   description             = "KMS key for VPC Flow Logs"
   enable_key_rotation     = true
   deletion_window_in_days = 7
@@ -139,6 +144,8 @@ data "aws_iam_policy_document" "flow_logs_kms" {
 }
 
 resource "aws_kms_key_policy" "flow_logs" {
-  key_id = aws_kms_key.flow_logs.id
+  count = var.enable_flow_logs_custom_kms ? 1 : 0
+
+  key_id = aws_kms_key.flow_logs[0].id
   policy = data.aws_iam_policy_document.flow_logs_kms.json
 }

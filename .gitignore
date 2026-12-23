@@ -8,3 +8,12 @@
 *.deb
 ssm-debug.txt
 test.txt
+
+# Local Terraform backend configuration
+backend.hcl
+
+# Terraform saved plans
+*.tfplan
+*.tfplan.*
+terraform-state-backup.json
+destroy.tfplan

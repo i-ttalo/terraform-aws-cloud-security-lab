@@ -48,3 +48,49 @@ Static validation completed.
 
 Runtime verification of the latest Terraform changes
 has not been completed.
+
+## Cost-Optimized Profile: Accepted Checkov Findings
+
+The following findings are explicitly accepted for the
+cost-optimized laboratory profile. They are not considered
+remediated and must be reassessed before production use.
+
+### CKV_AWS_338 - CloudWatch Log Retention
+
+Affected resources:
+- aws_cloudwatch_log_group.cloudtrail
+- aws_cloudwatch_log_group.flow_log_group
+
+The default profile retains logs for 14 days to limit
+storage costs. The advanced security configuration
+supports 365-day retention when the corresponding
+custom KMS options are enabled.
+
+The default profile does not satisfy a one-year
+log-retention requirement.
+
+### CKV_AWS_145 - S3 KMS Encryption
+
+Affected resources:
+- aws_s3_bucket.cloudtrail_logs
+- aws_s3_bucket.app_files
+
+Both buckets use SSE-S3 (AES256) by default.
+SSE-KMS can be enabled using their respective
+custom KMS variables.
+
+SSE-S3 provides server-side encryption at rest,
+but does not satisfy requirements for customer-managed
+KMS encryption keys.
+
+### Scope and Risk Acceptance
+
+These exceptions apply only to this temporary,
+cost-optimized AWS security laboratory.
+
+They do not represent general production exemptions.
+Production deployments require a separate assessment
+of encryption, retention, compliance, and costs.
+
+The Checkov baseline records these specific accepted
+findings. New findings continue to be evaluated by CI.

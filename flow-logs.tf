@@ -1,7 +1,7 @@
 # 1. CloudWatch Log Group
 resource "aws_cloudwatch_log_group" "flow_log_group" {
   name              = "/aws/vpc/flow-logs"
-  retention_in_days = 14
+  retention_in_days = var.enable_flow_logs_custom_kms ? 365 : 14
 
   kms_key_id = var.enable_flow_logs_custom_kms ? aws_kms_key.flow_logs[0].arn : null
 
